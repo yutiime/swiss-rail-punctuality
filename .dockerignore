@@ -1,0 +1,8 @@
+.git
+.venv
+data
+output
+bench
+**/__pycache__
+.pytest_cache
+.ruff_cache

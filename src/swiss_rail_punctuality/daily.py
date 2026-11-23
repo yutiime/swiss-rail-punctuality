@@ -23,6 +23,7 @@ def daily(today:date) -> list[tuple[str, Exception]]:
         except Exception as e: # noqa: BLE001 - one bad day must block the others
             failed.append((d, e)) 
             print(f"{d}: FAILED {e}", flush=True) 
+    print(f"checked {DAYS_BACK} days, {len(failed)} failed", flush=True)
     return failed 
 
 

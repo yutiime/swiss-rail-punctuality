@@ -1,14 +1,35 @@
-name: CI 
+name: CI
 
-on: push 
+on: push
 
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run ruff check
+      - run: uv run pytest
 
-jobs: 
-    check: 
-        runs-on: ubuntu-latest 
-        steps: 
-            - uses: actions/checkout@v5
-            - uses: astral-sh/setup-uv@v6
-            - run: uv sync 
-            - run: uv run ruff check 
-            - run: uv run pytest 
+  image:
+    needs: check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/yutiime/swiss-rail-punctuality:latest
+            ghcr.io/yutiime/swiss-rail-punctuality:${{ github.sha }}

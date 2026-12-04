@@ -4,12 +4,13 @@
 
 Daily train punctuality in Switzerland, computed from the open delay data
 on opentransportdata.swiss. The data is collected automatically every morning
-and stored in Azure.
+in Azure, where the result is also recomputed.
 
 ## Result
 
-93.56% of train arrivals were on time over 29 days (4 Sep to 2 Oct 2026,
-4,025,730 arrivals).
+93.37% of train arrivals were on time over 94 days (1 September to
+3 December 2026, 13,092,918 arrivals). The daily job recomputes the
+figure every morning; this page was last updated on 4 December 2026.
 
 SBB reports 94.1% for 2025. I wouldn't expect the two numbers to match,
 since they measure different things:
@@ -52,25 +53,29 @@ flowchart LR
         dl --> tr
     end
 
-    gh(["GitHub Actions<br/>daily.py · 05:37 UTC"])
+    job(["Azure Container Apps Job<br/>daily.py · 05:37 UTC"])
     me(["local<br/>backfill.py"])
     az[("Azure ADLS Gen2<br/>processed/")]
     pq[("data/processed")]
     m["metrics.py<br/>DuckDB SQL"]
-    out[/"punctuality.csv<br/>% on time per day"/]
+    res[/"results/punctuality.csv<br/>% on time per day"/]
+    out[/"output/punctuality.csv"/]
 
     src --> dl
-    gh -. runs .-> day
+    job -. runs .-> day
     me -. runs .-> day
     tr -- "daily: upload" --> az
     tr -- "backfill: keep" --> pq
-    pq --> m --> out
+    az --> m
+    pq --> m
+    m -- "in Azure" --> res
+    m -- "local" --> out
 
     classDef script fill:#1f6feb,stroke:#1f6feb,color:#ffffff
     classDef data fill:#f6f8fa,stroke:#8c959f,color:#24292f
     classDef ext fill:#fff8c5,stroke:#d4a72c,color:#24292f
-    class dl,tr,m,gh,me script
-    class pq,out,az data
+    class dl,tr,m,job,me script
+    class pq,out,res,az data
     class src ext
     style day fill:none,stroke:#8c959f,stroke-dasharray:5 5
 ```
@@ -82,22 +87,28 @@ file is never mistaken for a finished one.
 
 Two scripts drive these steps:
 
-- `daily.py` runs on GitHub Actions every morning. It looks at the last 7
-  days, skips the ones already in Azure and uploads the rest, so a missed run
-  is caught up the next morning.
+- `daily.py` runs every morning as an Azure Container Apps Job, from a Docker
+  image that the CI builds and publishes on each push to `main`. It looks at
+  the last 7 days, skips the ones already in Azure and uploads the rest, so a
+  missed run is caught up the next morning. It then recomputes the punctuality
+  from every day in storage and writes it to `results/punctuality.csv`.
 - `backfill.py` is the manual tool: any date range, files kept on the local
   disk.
 
-A day that fails does not stop the others, but the run still ends in error.
-GitHub then marks it red and sends me an email.
+A day that fails does not stop the others, but the run still ends in error,
+and Azure marks the execution as failed.
 
-### Why GitHub Actions and Azure
+### Why Azure Container Apps Jobs
 
 The source deletes its files after about 50 days, so collection cannot depend
-on my macbook being on. GitHub Actions is free for a public repository and
-already runs the CI. The machine it lends is wiped after each run, so the
-files live in Azure Blob Storage, which is also where the job checks what is
-already done.
+on my macbook being on. The job first ran on a GitHub Actions schedule, whose
+start time is not guaranteed. It now runs as an Azure Container Apps Job: the
+container starts at 05:37 UTC, runs for under a minute and stops, which stays
+within the monthly free grant. It reads and writes storage with a managed
+identity, so there is no secret to store or renew. The files live in Azure
+Blob Storage, which is also where the job checks what is already done.
+GitHub Actions still runs the CI, builds the image and keeps a manual trigger
+for `daily.py`.
 
 ### Why Parquet
 
@@ -118,14 +129,14 @@ data to load first. Aggregating 29 files (~71M rows) takes 0.1 s.
 - History starts on 1 September 2026. The source's CKAN API returns 403
   without a key, so the download reads the dataset's HTML page, which only
   lists recent days. Going further back would need the monthly archive.
-- The result above still covers the first 29 days. `metrics.py` reads local
-  files only and is not part of the daily job yet.
-- GitHub does not guarantee the start time of scheduled runs, and disables
-  them after 60 days without activity on the repository.
+- The figure above is updated by hand. The file the daily job writes in
+  Azure (`results/punctuality.csv`) is always current.
 - The row-count check only catches large losses, and weekday public holidays
   will trigger false alarms.
-- The SAS token used by the job expires on 26 January 2027 and has to be
-  renewed by hand.
+- The job's managed identity can delete blobs anywhere in the storage account,
+  which is broader than the SAS token it replaced.
+- The SAS token, still used by the local scripts and the manual GitHub
+  workflow, expires on 26 January 2027 and has to be renewed by hand.
 - The on-time threshold and the output paths are parameters of
   `punctuality()`. Everything else is hardcoded.
 

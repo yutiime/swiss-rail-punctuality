@@ -5,8 +5,11 @@ import duckdb
 PROCESSED = "data/processed/*.parquet"
 OUTPUT = Path("output/punctuality.csv")
 THRESHOLD_SECONDS = 180
+AZURE_SOURCE = "az://processed/*.parquet"
+AZURE_OUTPUT = "az://results/punctuality.csv"
 
-def _query(source: str, output: Path, threshold_seconds: int) -> str:
+
+def _query(source: str, output: str | Path, threshold_seconds: int) -> str:
     return f"""
 COPY (
     WITH arrivals AS (
@@ -40,6 +43,15 @@ def punctuality(
     duckdb.sql(_query(source, output, threshold_seconds))
     return output  
 
+
+def punctuality_azure() -> str:
+    # managed identity only: runs inside the Azure job, not in local
+    duckdb.sql(
+        "CREATE SECRET (TYPE azure, PROVIDER credential_chain, "
+        "CHAIN 'managed_identity', ACCOUNT_NAME 'swissrailyunus')"
+    )
+    duckdb.sql(_query(AZURE_SOURCE, AZURE_OUTPUT, THRESHOLD_SECONDS))
+    return AZURE_OUTPUT
 
 if __name__ == "__main__":
     print(punctuality())

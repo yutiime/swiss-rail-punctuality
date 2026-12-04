@@ -1,13 +1,11 @@
 import sys
 from datetime import UTC, date, datetime, timedelta
 
-from swiss_rail_punctuality import storage
+from swiss_rail_punctuality import metrics, storage
 from swiss_rail_punctuality.download import download_day
 from swiss_rail_punctuality.transform import to_parquet
 
 DAYS_BACK = 7 # a missed or failed run is caught up by the next ones 
-
-
 
 def daily(today:date) -> list[tuple[str, Exception]]: 
     failed = [] 
@@ -26,7 +24,8 @@ def daily(today:date) -> list[tuple[str, Exception]]:
     print(f"checked {DAYS_BACK} days, {len(failed)} failed", flush=True)
     return failed 
 
-
-if __name__== "__main__": 
-    if daily(datetime.now(UTC).date()):  
-        sys.exit(1) 
+if __name__ == "__main__":
+    failed = daily(datetime.now(UTC).date())
+    print(f"written {metrics.punctuality_azure()}", flush=True)
+    if failed:
+        sys.exit(1)

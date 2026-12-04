@@ -46,6 +46,7 @@ def punctuality(
 
 def punctuality_azure() -> str:
     # managed identity only: runs inside the Azure job, not in local
+    duckdb.sql("SET azure_transport_option_type = 'curl'")  # default transport can't find CA certs on Debian
     duckdb.sql(
         "CREATE SECRET (TYPE azure, PROVIDER credential_chain, "
         "CHAIN 'managed_identity', ACCOUNT_NAME 'swissrailyunus')"

@@ -144,4 +144,5 @@ data to load first. Aggregating 29 files (~71M rows) takes 0.1 s.
 
 - `docs/data_profile.md`: what the source contains, column by column
 - `docs/decisions.md`: the choices made and why
+- `docs/findings.md`: what the data shows beyond the headline figure
 - `docs/benchmark.md`: the measurements quoted above

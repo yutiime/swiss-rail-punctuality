@@ -7,6 +7,19 @@
 
 
 
+## Deleting the CSV after conversion
+- Choice: once a day is converted to Parquet and has passed the row-count check, its CSV is deleted.
+- Reason: one day is 608 MB as CSV and 43 MB as Parquet. Keeping the CSVs would fill my laptop's disk and the CI runner's within weeks.
+- Limitation: reprocessing a day from the raw file means downloading it again, which is only possible while the source still keeps it (about 50 days).
+
+
+
+## Reading only finished Parquet files
+- Choice: `metrics.py` reads `*.parquet`, never `*.parquet.part`.
+- Reason: a `.part` file is a day still being written or rejected by the row-count check. The glob leaves it out, so a half-written day never enters the result.
+
+
+
 ## Comparison with the official SBB figure
 
 My result: 93.56% (September 2026, 3-minute threshold, all rail operators)

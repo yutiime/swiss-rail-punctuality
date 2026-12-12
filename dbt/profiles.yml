@@ -1,0 +1,6 @@
+swiss_rail:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: swiss_rail.duckdb 

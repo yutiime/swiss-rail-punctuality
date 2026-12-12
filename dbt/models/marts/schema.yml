@@ -1,0 +1,12 @@
+models:
+  - name: fct_daily_punctuality
+    description: Share of train arrivals on time, per service day.
+    columns:
+      - name: service_date
+        description: Day of operation.
+        data_tests:
+          - not_null
+          - unique
+      - name: total
+        data_tests:
+          - not_null

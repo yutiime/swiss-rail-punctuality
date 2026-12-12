@@ -21,6 +21,9 @@ build-backend = "uv_build"
 bench = [
     "pyspark>=4.3.0",
 ]
+dbt = [
+    "dbt-duckdb>=1.11.1",
+]
 dev = [
     "pytest>=9.1.1",
     "ruff>=0.16.8",

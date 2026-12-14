@@ -9,3 +9,9 @@ models:
           - accepted_values:
               arguments:
                 values: ['REAL', 'PROGNOSE', 'GESCHAETZT', 'UNBEKANNT']
+  - name: stg_stops
+    columns:
+      - name: stop_id
+        data_tests:
+          - not_null
+          - unique

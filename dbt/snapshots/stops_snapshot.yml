@@ -1,0 +1,8 @@
+snapshots:
+  - name: stops_snapshot
+    relation: ref('stg_stops')
+    config:
+      unique_key: stop_id
+      strategy: check
+      check_cols: [stop_name, stop_lat, stop_lon, location_type, parent_station, platform_code]
+      hard_deletes: invalidate 

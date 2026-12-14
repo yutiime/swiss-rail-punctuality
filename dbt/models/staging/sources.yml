@@ -4,3 +4,6 @@ sources:
       - name: arrivals
         meta:
           external_location: "../data/processed/*.parquet" 
+      - name: stops
+        meta:
+          external_location: "read_csv('../data/gtfs/stops.txt', all_varchar = true)"

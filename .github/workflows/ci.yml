@@ -11,6 +11,11 @@ jobs:
       - run: uv sync
       - run: uv run ruff check
       - run: uv run pytest
+      - run: uv run --group dbt dbt build --target ci 
+        working-directory: dbt 
+        env: 
+          ARRIVALS_PATH: ../tests/fixtures/sample.parquet 
+          STOPS_PATH: ../tests/fixtures/stops.txt  
 
   image:
     needs: check

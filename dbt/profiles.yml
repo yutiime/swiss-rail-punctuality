@@ -4,3 +4,8 @@ swiss_rail:
     local:
       type: duckdb
       path: swiss_rail.duckdb 
+    ci: 
+      type: duckdb 
+      path: ci.duckdb 
+       
+  

@@ -3,7 +3,7 @@ sources:
     tables:
       - name: arrivals
         meta:
-          external_location: "../data/processed/*.parquet" 
+          external_location: "{{ env_var('ARRIVALS_PATH', '../data/processed/*.parquet') }}"
       - name: stops
         meta:
-          external_location: "read_csv('../data/gtfs/stops.txt', all_varchar = true)"
+          external_location: "read_csv('{{ env_var('STOPS_PATH', '../data/gtfs/stops.txt') }}', all_varchar = true)"

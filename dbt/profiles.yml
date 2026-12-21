@@ -6,6 +6,17 @@ swiss_rail:
       path: swiss_rail.duckdb 
     ci: 
       type: duckdb 
-      path: ci.duckdb 
+      path: ci.duckdb  
+    azure: 
+      type: duckdb 
+      path: /tmp/swiss_rail.duckdb
+      extensions: [azure] 
+      settings: 
+        azure_transport_option_type: curl 
+      secrets: 
+        - type: azure 
+          provider: credential_chain 
+          chain: managed_identity 
+          account_name: swissrailyunus 
        
   

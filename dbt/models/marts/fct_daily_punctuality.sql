@@ -1,3 +1,4 @@
+{{ config(post_hook="COPY " ~ this ~ " TO 'az://results/punctuality.csv' (HEADER)" if target.name == 'azure' else []) }}
 with arrivals as (
     select
         service_date,

@@ -6,3 +6,6 @@ bench
 **/__pycache__
 .pytest_cache
 .ruff_cache
+dbt/target
+dbt/logs
+dbt/*.duckdb 

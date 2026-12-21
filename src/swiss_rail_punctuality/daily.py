@@ -1,7 +1,9 @@
+import os
+import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
 
-from swiss_rail_punctuality import metrics, storage
+from swiss_rail_punctuality import storage
 from swiss_rail_punctuality.download import download_day
 from swiss_rail_punctuality.transform import to_parquet
 
@@ -26,6 +28,11 @@ def daily(today:date) -> list[tuple[str, Exception]]:
 
 if __name__ == "__main__":
     failed = daily(datetime.now(UTC).date())
-    print(f"written {metrics.punctuality_azure()}", flush=True)
+    subprocess.run(
+        ["dbt", "build", "--select", "+fct_daily_punctuality", "--target", "azure",
+         "--project-dir", "dbt", "--profiles-dir", "dbt"],
+        check=True,
+        env={**os.environ, "ARRIVALS_PATH": "az://processed/*.parquet"},
+    )
     if failed:
         sys.exit(1)

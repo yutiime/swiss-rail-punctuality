@@ -30,15 +30,17 @@ Cancelled trains are left out.
 ## Reproduce
 
 ```bash
-uv sync
+uv sync --group dbt
 uv run python src/swiss_rail_punctuality/backfill.py 2026-10-20 2026-10-26
-uv run python src/swiss_rail_punctuality/metrics.py
+cd dbt
+uv run --group dbt dbt build --select +fct_daily_punctuality
 ```
 
-`backfill.py` collects a date range on your machine, and `metrics.py` computes
-the result from whatever days are on disk. It is written to
-`output/punctuality.csv`. The source only keeps about 50 days, so pick recent
-dates.
+`backfill.py` collects a date range on your machine, and dbt computes the
+result from whatever days are on disk, into the table `fct_daily_punctuality`
+of `dbt/swiss_rail.duckdb`. The source only keeps about 50 days, so pick
+recent dates. `metrics.py` computes the same figure in a single script and is
+kept for the benchmark.
 
 ## How it works
 
@@ -57,9 +59,11 @@ flowchart LR
     me(["local<br/>backfill.py"])
     az[("Azure ADLS Gen2<br/>processed/")]
     pq[("data/processed")]
-    m["metrics.py<br/>DuckDB SQL"]
+    m["dbt<br/>stg_arrivals → fct_daily_punctuality<br/>+ data tests"]
     res[/"results/punctuality.csv<br/>% on time per day"/]
-    out[/"output/punctuality.csv"/]
+    out[("dbt/swiss_rail.duckdb")]
+    gtfs[("GTFS stops.txt<br/>downloaded by hand")]
+    snap["dbt snapshot<br/>stops_snapshot (SCD2)"]
 
     src --> dl
     job -. runs .-> day
@@ -70,13 +74,14 @@ flowchart LR
     pq --> m
     m -- "in Azure" --> res
     m -- "local" --> out
+    gtfs --> snap --> out
 
     classDef script fill:#1f6feb,stroke:#1f6feb,color:#ffffff
     classDef data fill:#f6f8fa,stroke:#8c959f,color:#24292f
     classDef ext fill:#fff8c5,stroke:#d4a72c,color:#24292f
-    class dl,tr,m,job,me script
+    class dl,tr,m,job,me,snap script
     class pq,out,res,az data
-    class src ext
+    class src,gtfs ext
     style day fill:none,stroke:#8c959f,stroke-dasharray:5 5
 ```
 
@@ -90,8 +95,9 @@ Two scripts drive these steps:
 - `daily.py` runs every morning as an Azure Container Apps Job, from a Docker
   image that the CI builds and publishes on each push to `main`. It looks at
   the last 7 days, skips the ones already in Azure and uploads the rest, so a
-  missed run is caught up the next morning. It then recomputes the punctuality
-  from every day in storage and writes it to `results/punctuality.csv`.
+  missed run is caught up the next morning. It then runs dbt, which rebuilds
+  the punctuality from every day in storage, runs the data tests and writes
+  `results/punctuality.csv`. A failing test fails the run.
 - `backfill.py` is the manual tool: any date range, files kept on the local
   disk.
 
@@ -124,6 +130,26 @@ There are no concurrent transactions, so a database server would be overkill.
 DuckDB reads the Parquet files where they sit, with no server to run and no
 data to load first. Aggregating 29 files (~71M rows) takes 0.1 s. 
 
+### Why dbt
+
+The punctuality used to be one SQL string inside `metrics.py`. dbt splits it
+into a staging model, which renames the source's German columns and fixes
+their types, and a mart, which holds the business rules: trains only, actual
+times, cancellations left out, 3-minute threshold. The rules live in one
+place, and the data tests (one row per day, known status values, on-time
+never above total) run on every build: on my laptop, in the CI on small
+fixtures, and every morning in Azure. dbt runs on DuckDB through dbt-duckdb,
+so there is still no server. On 82 days, dbt and `metrics.py` give the same
+result row for row.
+
+### Stop history (SCD2)
+
+dbt also keeps the history of the GTFS stops as a snapshot. Each build
+compares the current `stops.txt` with the stored versions, closes the rows
+that changed or disappeared and adds the new ones, with their validity dates.
+Between the 2026 and 2027 timetables, it recorded 1,226 new stops, 7,760
+removed and 292 renamed (see `docs/findings.md`).
+
 ## Known limits
 
 - History starts on 1 September 2026. The source's CKAN API returns 403
@@ -131,14 +157,20 @@ data to load first. Aggregating 29 files (~71M rows) takes 0.1 s.
   lists recent days. Going further back would need the monthly archive.
 - The figure above is updated by hand. The file the daily job writes in
   Azure (`results/punctuality.csv`) is always current.
+- The stop history lives only in `dbt/swiss_rail.duckdb` on my laptop, which
+  is neither versioned nor backed up. The snapshot does not run in Azure,
+  because the job's database is thrown away after each run, and the GTFS file
+  is downloaded by hand.
+- Since the switch to dbt, `results/punctuality.csv` uses English column
+  names (`service_date`, `total`, `on_time`, `percentage`).
 - The row-count check only catches large losses, and weekday public holidays
   will trigger false alarms.
 - The job's managed identity can delete blobs anywhere in the storage account,
   which is broader than the SAS token it replaced.
 - The SAS token, still used by the local scripts and the manual GitHub
   workflow, expires on 26 January 2027 and has to be renewed by hand.
-- The on-time threshold and the output paths are parameters of
-  `punctuality()`. Everything else is hardcoded.
+- The on-time threshold is the dbt variable `threshold_seconds`. Everything
+  else is hardcoded.
 
 ## Documentation
 

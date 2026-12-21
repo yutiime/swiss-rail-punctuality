@@ -96,7 +96,7 @@ The 0.5 percentage-point difference can be explained by four methodological diff
 
 
 
-## Punctuality computed in Azure
+## Punctuality computed in Azure (replaced by dbt, see below)
 - Choice: after the uploads, the job runs the same SQL with DuckDB's Azure extension, reading `az://processed/*.parquet` and writing `az://results/punctuality.csv`.
 - Reason: the result is computed where the data lives, without copying it to a laptop.
 - Detail: DuckDB's default HTTP transport could not find the CA certificates in the Debian image. `SET azure_transport_option_type = 'curl'` fixes it.
@@ -107,3 +107,32 @@ The 0.5 percentage-point difference can be explained by four methodological diff
 ## Alert on failed executions
 - Choice: a metric alert on Job Executions with State = Failed, Maximum > 0, checked every 5 minutes over 15 minutes, emailing me through an action group (about $0.10 a month).
 - Status: not validated. In a test on 26 November 2026 the metric recorded the failure, but the rule did not fire.
+
+
+
+## dbt for the transformations
+- Choice: the punctuality is computed by a dbt project (`dbt/`) running on DuckDB through dbt-duckdb: a staging model `stg_arrivals` (English names, types) and a mart `fct_daily_punctuality` (business rules and aggregation), with data tests.
+- Reason: the on-time rules are written once, tested on every build and documented with lineage. 
+- Check: on 82 days, the dbt model and `metrics.py` give identical rows.
+- `metrics.py` stays for the benchmark.
+
+
+
+## dbt in the daily job
+- Choice: after the uploads, `daily.py` runs `dbt build --select +fct_daily_punctuality --target azure`. The `azure` target reads `az://processed/*.parquet` with the managed identity and the `curl` transport, and a post-hook, active only on that target, copies the table to `az://results/punctuality.csv`.
+- Reason: a single definition of the metric, from local runs to production, and the data tests run every morning: a test failure fails the job.
+- Limitation: the image is larger (344 MB compressed) and the tests on `stg_arrivals` read all the Parquet files again, so a run takes longer than before.
+
+
+
+## Separate CI target and fixtures
+- Choice: source paths come from the `ARRIVALS_PATH` and `STOPS_PATH` environment variables, with the local paths as defaults. The CI runs `dbt build --target ci` on `tests/fixtures/sample.parquet` and `tests/fixtures/stops.txt`, into a throwaway `ci.duckdb`.
+- Reason: the CI has no access to the real data, and a build on fixtures against the local database would close every stop of the snapshot.
+
+
+
+## GTFS stops snapshot (SCD2)
+- Choice: a dbt snapshot `stops_snapshot` on `stg_stops`, keyed on `stop_id`, check strategy on name, coordinates, type, parent station and platform, `hard_deletes: invalidate`.
+- Reason: keep every version of a stop with its validity dates instead of overwriting it.
+- First result: the 2026 and 2027 timetable files of 10 December 2026 gave 1,226 new stops, 7,760 removed and 292 renamed, and no coordinate changes.
+- Limitation: the history lives only in the local `swiss_rail.duckdb`. The snapshot cannot run in the Azure job, whose database is thrown away after each run. The validity dates are the times the snapshot ran, not the publication dates of the files. 

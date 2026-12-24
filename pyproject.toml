@@ -23,6 +23,7 @@ bench = [
 ]
 dbt = [
     "dbt-duckdb>=1.11.1",
+    "dbt-postgres>=1.11.0",
 ]
 dev = [
     "pytest>=9.1.1",

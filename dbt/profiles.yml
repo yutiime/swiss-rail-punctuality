@@ -18,5 +18,14 @@ swiss_rail:
           provider: credential_chain 
           chain: managed_identity 
           account_name: swissrailyunus 
-       
-  
+    pg:
+      type: postgres
+      host: swissrail-pg.postgres.database.azure.com
+      port: 5432
+      user: swissrail_admin
+      password: "{{ env_var('PGPASSWORD') }}"
+      dbname: swissrail
+      schema: public
+      sslmode: require
+      threads: 1 
+    

@@ -3,7 +3,7 @@ import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
 
-from swiss_rail_punctuality import storage
+from swiss_rail_punctuality import gtfs, storage
 from swiss_rail_punctuality.download import download_day
 from swiss_rail_punctuality.transform import to_parquet
 
@@ -27,12 +27,16 @@ def daily(today:date) -> list[tuple[str, Exception]]:
     return failed 
 
 if __name__ == "__main__":
-    failed = daily(datetime.now(UTC).date())
+    today = datetime.now(UTC).date()
+    failed = daily(today)
+    dbt = ["dbt", "build", "--project-dir", "dbt", "--profiles-dir", "dbt"]
     subprocess.run(
-        ["dbt", "build", "--select", "+fct_daily_punctuality", "--target", "azure",
-         "--project-dir", "dbt", "--profiles-dir", "dbt"],
+        [*dbt, "--select", "+fct_daily_punctuality", "--target", "azure"],
         check=True,
         env={**os.environ, "ARRIVALS_PATH": "az://processed/*.parquet"},
     )
+    stops = gtfs.download_stops(gtfs.timetable_year(today))
+    print(f"{gtfs.load_stops(stops, gtfs.CONNINFO):,} stops loaded", flush=True)
+    subprocess.run([*dbt, "--select", "stg_stops+", "--target", "pg"], check=True)
     if failed:
-        sys.exit(1)
+        sys.exit(1) 

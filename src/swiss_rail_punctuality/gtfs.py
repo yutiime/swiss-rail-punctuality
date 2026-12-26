@@ -12,6 +12,10 @@ from swiss_rail_punctuality.download import fetch
 PERMALINK = "https://data.opentransportdata.swiss/dataset/timetable-{year}-gtfs2020/permalink"
 STOPS_PATH = Path("data/gtfs/stops.txt")
 MIN_STOPS = 90_000  # about 90% of the smallest timetable seen (101,324 stops in 2027)
+CONNINFO = (
+    "host=swissrail-pg.postgres.database.azure.com port=5432 dbname=swissrail "
+    f"user={os.environ.get('PGUSER', 'swissrail_admin')} sslmode=require"
+)
 
 
 def timetable_year(today: date) -> int:
@@ -37,7 +41,7 @@ def load_stops(path: Path, conninfo: str) -> int:
     n = con.sql(f"SELECT count(*) FROM {stops}").fetchone()[0]
     if n < MIN_STOPS:  # a truncated file would close every stop in the snapshot
         raise ValueError(f"{path}: {n:,} stops, expected at least {MIN_STOPS:,}")
-        con.sql("INSTALL postgres; LOAD postgres")
+    con.sql("INSTALL postgres; LOAD postgres")
     con.sql(f"ATTACH '{conninfo}' AS pg (TYPE postgres)")
     con.sql("CREATE SCHEMA IF NOT EXISTS pg.raw")
     con.sql(f"CREATE TABLE IF NOT EXISTS pg.raw.stops AS SELECT * FROM {stops} LIMIT 0")
@@ -47,10 +51,7 @@ def load_stops(path: Path, conninfo: str) -> int:
     con.sql("COMMIT")
     return n
 
+
 if __name__ == "__main__":
-    conninfo = (
-        "host=swissrail-pg.postgres.database.azure.com port=5432 dbname=swissrail "
-        f"user={os.environ.get('PGUSER', 'swissrail_admin')} sslmode=require"
-    )
     path = download_stops(timetable_year(datetime.now(UTC).date()))
-    print(f"{load_stops(path, conninfo):,} stops loaded", flush=True)
+    print(f"{load_stops(path, CONNINFO):,} stops loaded", flush=True)

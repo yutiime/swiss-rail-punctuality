@@ -11,9 +11,14 @@ PROCESSED_DIR = Path("data/processed")
 # weekday public holidays will trip the weekday floor. Compare with recent
 # same-type days once the history lives in cloud storage.
 MIN_ROWS = {"weekday": 2_000_000, "saturday": 1_700_000, "sunday": 1_300_000}
+# shortcut: national holidays with a fixed date run a Sunday-like service; Easter
+# Monday, Ascension, Whit Monday and cantonal holidays still trip the weekday floor.
+FIXED_HOLIDAYS = {"01-01", "08-01", "12-25", "12-26"}
 
 
 def day_type(day: str) -> str:
+    if day[5:] in FIXED_HOLIDAYS:
+        return "sunday"
     weekday = date.fromisoformat(day).weekday() 
     if weekday == 5: 
         return "saturday"

@@ -11,6 +11,7 @@ def test_day_type():
     assert tf.day_type("2026-10-17") == "saturday" 
     assert tf.day_type("2026-10-18") == "sunday"
     assert tf.day_type("2026-10-19") == "weekday" 
+    assert tf.day_type("2026-12-25") == "sunday"  # Christmas, a Friday in 2026
 
 
 def test_check_row_count_rejects_a_small_day(): 

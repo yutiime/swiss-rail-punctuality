@@ -72,6 +72,7 @@ The 0.5 percentage-point difference can be explained by four methodological diff
 - Floors: 2,000,000 rows on weekdays, 1,700,000 on Saturdays, 1,300,000 on Sundays, about 80% of the lowest day observed in September–October 2026.
 - Reason: a bad day never gets its final name, so it can never be mistaken for a finished day.
 - Limitation: only large losses are caught (a 3% truncation would pass), and weekday public holidays will trigger false alarms.
+- Update (December 2026): fixed-date national holidays (1 January, 1 August, 25 and 26 December) use the Sunday floor. Christmas 2026, a Friday with 1,721,588 rows, had failed the weekday floor for four runs. Holidays tied to Easter and cantonal holidays are not covered.
 
 
 
@@ -135,4 +136,28 @@ The 0.5 percentage-point difference can be explained by four methodological diff
 - Choice: a dbt snapshot `stops_snapshot` on `stg_stops`, keyed on `stop_id`, check strategy on name, coordinates, type, parent station and platform, `hard_deletes: invalidate`.
 - Reason: keep every version of a stop with its validity dates instead of overwriting it.
 - First result: the 2026 and 2027 timetable files of 10 December 2026 gave 1,226 new stops, 7,760 removed and 292 renamed, and no coordinate changes.
-- Limitation: the history lives only in the local `swiss_rail.duckdb`. The snapshot cannot run in the Azure job, whose database is thrown away after each run. The validity dates are the times the snapshot ran, not the publication dates of the files. 
+- Limitation: the validity dates are the times the snapshot ran, not the publication dates of the files.
+- The history first lived in the local `swiss_rail.duckdb`. It now lives in PostgreSQL (see below), and the snapshot runs only on the `pg` and `ci` targets. 
+
+
+
+## PostgreSQL for the stop history
+- Choice: an Azure Database for PostgreSQL flexible server (`swissrail-pg`, Switzerland North, Burstable B1ms, 32 GB, no high availability, no geo-redundant backup), database `swissrail`. dbt-postgres runs `stg_stops` and the snapshot on a `pg` target.
+- Reason: a snapshot needs state between runs. The job's DuckDB database is thrown away after each run, and a DuckDB file copied to and from blob storage would be one failed upload away from a corrupted history.
+- Migration: the local snapshot table (109,376 rows) was copied with DuckDB's postgres extension, and dbt-postgres went on from it without changes.
+- Cost: covered by the 12-month free services (750 hours of B1ms and 32 GB a month). Checked at 0 in cost analysis after five days. To delete or pay for from about October 2027.
+- Access: public endpoint, firewall rules for my IP and for Azure services.
+
+
+
+## GTFS stops loaded by the job
+- Choice: `gtfs.py` downloads the latest GTFS through the dataset's permalink (`timetable-<year>-gtfs2020`, the year switching on the December timetable change), keeps only `stops.txt`, and replaces `raw.stops` with a delete and an insert in one transaction.
+- Check: a file with fewer than 90,000 stops is refused before anything is written, because a truncated file would close every missing stop in the snapshot.
+- Reason: the feed is published twice a week and changes between timetable years too.
+
+
+
+## Password for the job's PostgreSQL connection
+- Choice: the job connects as `swissrail_admin`, with the password stored as the Container Apps secret `pg-password` and passed as `PGPASSWORD`.
+- Reason: in PostgreSQL only the owner of a table or view can replace it, and every object is owned by `swissrail_admin`. A managed identity would connect as another role and fail to recreate `stg_stops`.
+- Next step: own the objects through a role shared by the admin and the job's identity, then switch the job to its managed identity.

@@ -62,8 +62,10 @@ flowchart LR
     m["dbt<br/>stg_arrivals → fct_daily_punctuality<br/>+ data tests"]
     res[/"results/punctuality.csv<br/>% on time per day"/]
     out[("dbt/swiss_rail.duckdb")]
-    gtfs[("GTFS stops.txt<br/>downloaded by hand")]
-    snap["dbt snapshot<br/>stops_snapshot (SCD2)"]
+    gtfs[("GTFS timetable<br/>latest feed")]
+    ld["gtfs.py<br/>stops.txt + stop-count check"]
+    pg[("Azure PostgreSQL<br/>raw.stops · stops_snapshot")]
+    snap["dbt snapshot (SCD2)<br/>dbt-postgres"]
 
     src --> dl
     job -. runs .-> day
@@ -74,13 +76,15 @@ flowchart LR
     pq --> m
     m -- "in Azure" --> res
     m -- "local" --> out
-    gtfs --> snap --> out
+    job -. runs .-> ld
+    gtfs --> ld -- "raw.stops" --> pg
+    pg --> snap -- "stops_snapshot" --> pg
 
     classDef script fill:#1f6feb,stroke:#1f6feb,color:#ffffff
     classDef data fill:#f6f8fa,stroke:#8c959f,color:#24292f
     classDef ext fill:#fff8c5,stroke:#d4a72c,color:#24292f
-    class dl,tr,m,job,me,snap script
-    class pq,out,res,az data
+    class dl,tr,m,job,me,ld,snap script
+    class pq,out,res,az,pg data
     class src,gtfs ext
     style day fill:none,stroke:#8c959f,stroke-dasharray:5 5
 ```
@@ -88,7 +92,8 @@ flowchart LR
 Every day goes through the same steps: download the CSV, convert it to
 Parquet, count its rows, and only then give the file its final name. A day
 with far fewer rows than usual for its day of the week is rejected, so a bad
-file is never mistaken for a finished one.
+file is never mistaken for a finished one. Fixed-date public holidays count
+as Sundays.
 
 Two scripts drive these steps:
 
@@ -97,7 +102,9 @@ Two scripts drive these steps:
   the last 7 days, skips the ones already in Azure and uploads the rest, so a
   missed run is caught up the next morning. It then runs dbt, which rebuilds
   the punctuality from every day in storage, runs the data tests and writes
-  `results/punctuality.csv`. A failing test fails the run.
+  `results/punctuality.csv`. A failing test fails the run. Finally it
+  downloads the latest GTFS timetable, loads its stops into PostgreSQL and
+  runs the stop snapshot there.
 - `backfill.py` is the manual tool: any date range, files kept on the local
   disk.
 
@@ -109,7 +116,7 @@ and Azure marks the execution as failed.
 The source deletes its files after about 50 days, so collection cannot depend
 on my macbook being on. The job first ran on a GitHub Actions schedule, whose
 start time is not guaranteed. It now runs as an Azure Container Apps Job: the
-container starts at 05:37 UTC, runs for under a minute and stops, which stays
+container starts at 05:37 UTC, runs for a few minutes and stops, which stays
 within the monthly free grant. It reads and writes storage with a managed
 identity, so there is no secret to store or renew. The files live in Azure
 Blob Storage, which is also where the job checks what is already done.
@@ -144,11 +151,27 @@ result row for row.
 
 ### Stop history (SCD2)
 
-dbt also keeps the history of the GTFS stops as a snapshot. Each build
-compares the current `stops.txt` with the stored versions, closes the rows
-that changed or disappeared and adds the new ones, with their validity dates.
-Between the 2026 and 2027 timetables, it recorded 1,226 new stops, 7,760
-removed and 292 renamed (see `docs/findings.md`).
+dbt also keeps the history of the GTFS stops as a snapshot. Each run
+compares the current stops with the stored versions, closes the rows that
+changed or disappeared and adds the new ones, with their validity dates.
+Every morning the job downloads the latest GTFS through the dataset's
+permalink, checks that it lists at least 90,000 stops, loads them into
+`raw.stops` in one transaction and runs the snapshot with dbt-postgres.
+
+Between the 2026 and 2027 timetables, the snapshot recorded 1,226 new stops,
+7,760 removed and 292 renamed (see `docs/findings.md`). Between the
+publications of 10 and 21 December 2026, it opened 3,165 versions and closed
+1,618.
+
+### Why PostgreSQL
+
+A snapshot needs to keep its state from one run to the next, and the job's
+DuckDB database is thrown away after each run. A small managed PostgreSQL on
+Azure keeps the history in one place that both my laptop and the job can
+reach, with transactions for the updates. The server is a Burstable B1ms with
+32 GB of storage and no high availability, which the 12-month free services
+cover. The punctuality stays on DuckDB, which reads the Parquet files where
+they sit.
 
 ## Known limits
 
@@ -157,14 +180,17 @@ removed and 292 renamed (see `docs/findings.md`).
   lists recent days. Going further back would need the monthly archive.
 - The figure above is updated by hand. The file the daily job writes in
   Azure (`results/punctuality.csv`) is always current.
-- The stop history lives only in `dbt/swiss_rail.duckdb` on my laptop, which
-  is neither versioned nor backed up. The snapshot does not run in Azure,
-  because the job's database is thrown away after each run, and the GTFS file
-  is downloaded by hand.
+- The job connects to PostgreSQL with the admin password, stored as a
+  Container Apps secret. A managed identity would remove it, but the tables
+  would first have to be owned by a role shared with the job.
+- The PostgreSQL server is free for the first 12 months of the Azure account,
+  until about October 2027, then costs about USD 15 to 20 a month.
+- The job downloads the GTFS (about 140 MB) every morning, even when it has
+  not changed.
 - Since the switch to dbt, `results/punctuality.csv` uses English column
   names (`service_date`, `total`, `on_time`, `percentage`).
-- The row-count check only catches large losses, and weekday public holidays
-  will trigger false alarms.
+- The row-count check only catches large losses. Easter Monday, Ascension,
+  Whit Monday and cantonal holidays still trigger false alarms.
 - The job's managed identity can delete blobs anywhere in the storage account,
   which is broader than the SAS token it replaced.
 - The SAS token, still used by the local scripts and the manual GitHub
